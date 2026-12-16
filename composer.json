@@ -1,0 +1,43 @@
+{
+  "name": "dsplat/multi-tenant-saas-module-ai-credit",
+  "description": "AI 额度经营",
+  "type": "library",
+  "license": "MIT",
+  "require": {
+    "php": "^8.3",
+    "dsplat/multi-tenant-saas": "^3.50",
+    "dsplat/multi-tenant-saas-base": "^3.50",
+    "dsplat/multi-tenant-saas-module-commerce": "^3.50",
+    "dsplat/multi-tenant-saas-module-order": "^3.50",
+    "dsplat/multi-tenant-saas-module-pay": "^3.50",
+    "dsplat/multi-tenant-saas-module-coupon": "^3.50",
+    "dsplat/multi-tenant-saas-module-user-ai": "^3.50"
+  },
+  "autoload": {
+    "psr-4": {
+      "MultiTenantSaas\\Modules\\AiCredit\\": ""
+    }
+  },
+  "extra": {
+    "saas": {
+      "name": "ai-credit",
+      "priority": 300,
+      "dependencies": [
+        "billing",
+        "ai",
+        "api-token",
+        "commerce",
+        "order",
+        "pay",
+        "coupon",
+        "user-ai"
+      ],
+      "conflicts": [],
+      "requires_core": ">=3.50.0 <4.0.0",
+      "provider": "MultiTenantSaas\\Modules\\AiCredit\\AiCreditServiceProvider",
+      "tenant_toggleable": true,
+      "module_loadable": true,
+      "default_tenant_enabled": false
+    }
+  }
+}
