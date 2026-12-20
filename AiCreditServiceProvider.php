@@ -38,7 +38,7 @@ class AiCreditServiceProvider extends ModuleServiceProvider
     protected function registerModuleCommands(): void
     {
         if ($this->app->runningInConsole()) {
-            $this->commands([Console\Reconcile::class]);
+            $this->commands([Console\Reconcile::class, Console\CheckGateway::class]);
             $this->callAfterResolving(Schedule::class, function ($schedule) {
                 foreach (array_unique((array) config('ai-credit.reconcile_tenants', [])) as $id) {
                     $tenant = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);

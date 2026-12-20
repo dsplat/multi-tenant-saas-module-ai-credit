@@ -23,13 +23,24 @@ final class ManagedGateway
             && trim((string) config('ai-credit.admin_token')) !== '';
     }
 
-    private function context(): GatewayContext
+    public function inspectPlatform(string $model): array
+    {
+        // 平台管理接口只校验访问权限，不建立租户或读取本地用户。
+        $context = $this->context(null);
+
+        return [
+            'users_readable' => $this->driver->test($context)['ok'] === true,
+            'model_mapped' => in_array($model, $this->driver->listModels($context), true),
+        ];
+    }
+
+    private function context(?int $tenant): GatewayContext
     {
         if (! $this->configured()) {
             throw new DomainException('未配置托管网关');
         }
 
-        return new GatewayContext($this->ledger->tenant(), null, 'llmproxy', rtrim(config('ai-credit.gateway_url'), '/'),
+        return new GatewayContext($tenant, null, 'llmproxy', rtrim(config('ai-credit.gateway_url'), '/'),
             ['admin_token' => config('ai-credit.admin_token')], ['follow_redirects' => false]);
     }
 
@@ -62,7 +73,7 @@ final class ManagedGateway
 
     public function complete(int $user, string $id, string $model, string $question, int $maxOutput, callable $dispatched): array
     {
-        $context = $this->context();
+        $context = $this->context($this->ledger->tenant());
         $key = $this->credential($context, $user);
         $request = Http::withoutRedirecting()->acceptJson()->timeout(60)->withToken($key->secret)->withHeaders(['X-Request-ID' => $id]);
         $dispatched(true);
