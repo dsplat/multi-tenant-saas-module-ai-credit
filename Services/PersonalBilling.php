@@ -160,7 +160,7 @@ final class PersonalBilling
             }
             $sale = $this->entries($user)->whereKey($refund->details['sale_id'])->where('kind', 'sale')->where('state', 'refunding')->lockForUpdate()->firstOrFail();
             $sale->update(['state' => $success ? 'refunded' : 'posted', 'remaining_fen' => $success ? 0 : $fen]);
-            $this->ledger->post($success ? $stock : $account,$refund,$fen,0,$success ? 'refund' : 'release');
+            $this->ledger->post($success ? $stock : $account, $refund, $fen, 0, $success ? 'refund' : 'release');
             $refund->update(['state' => $state]);
 
             return $refund;

@@ -90,7 +90,7 @@ final class CreditLedger
             $stock = $this->lock(null);
             $entry = AiCreditEntry::where('tenant_id', $this->tenant())->where(compact('kind', 'reference'))->lockForUpdate()->first();
             if ($entry) {
-                if ($entry->user_id !== $user || $entry->amount_fen !== $face || $entry->reference !== $reference || array_intersect_key($entry->details,$details) != $details) {
+                if ($entry->user_id !== $user || $entry->amount_fen !== $face || $entry->reference !== $reference || array_intersect_key($entry->details, $details) != $details) {
                     throw new DomainException('幂等参数冲突');
                 }
 

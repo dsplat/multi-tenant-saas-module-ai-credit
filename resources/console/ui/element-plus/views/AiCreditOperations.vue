@@ -7,7 +7,7 @@ import { formatFen } from '@multi-tenant-saas/ui-core/money'
 const url = '/api/v1/ai-credit/operations/'
 const totals = ref<Record<string, number>>({})
 const policy = reactive({ enabled: false, sales: false, gift_fen: 500, budget_fen: 0, daily_fen: 0 })
-const cards = { available_fen: '可分配库存', held_fen: '已锁库存', wholesale_fen: '采购支出', net_sales_fen: '净销售额', gift_fen: '已赠面值', refund_fen: '退款', outstanding_fen: '用户未消费' }
+const cards = { available_fen: '可分配库存', held_fen: '已锁库存', wholesale_fen: '采购支出', net_sales_fen: '净销售额', gift_fen: '已赠面值', gift_cost_fen: '赠券采购成本（向上取整）', refund_fen: '退款', outstanding_fen: '用户未消费' }
 const busy = ref(false)
 const user = ref('')
 const amount = ref(500)
@@ -50,6 +50,7 @@ onMounted(() => run())
   <section v-loading="busy">
     <header><h2>AI 额度经营</h2><el-button @click="run()">刷新</el-button>
       <el-button type="primary" @click="$router.push({ name: 'commerce-console-catalog' })">采购额度</el-button></header>
+    <el-alert v-if="totals.balance_gap_fen" type="error" :closable="false" :title="'个人账户与批次差额 ' + formatFen(totals.balance_gap_fen)" />
     <el-alert v-if="totals.unbalanced_fen" type="error" :closable="false" :title="'库存差额 ' + formatFen(totals.unbalanced_fen)" />
     <div class="numbers">
       <el-card v-for="(title, key) in cards" :key="key" shadow="never">

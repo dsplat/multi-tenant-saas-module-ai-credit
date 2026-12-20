@@ -4,18 +4,19 @@ declare(strict_types=1);
 
 namespace MultiTenantSaas\Modules\AiCredit;
 
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Event;
-use MultiTenantSaas\Events\UserRegistered;
-use MultiTenantSaas\Modules\AiCredit\Services\WelcomeGrant;
 use MultiTenantSaas\Authorization\CapabilityDefinition;
 use MultiTenantSaas\Context\ExecutionIdentity;
 use MultiTenantSaas\Contracts\AuthorizationCapabilityRegistryContract;
 use MultiTenantSaas\Contracts\CapabilityRequirementResolverContract;
+use MultiTenantSaas\Events\UserRegistered;
 use MultiTenantSaas\Modules\AiCredit\Services\RetailHandler;
-use MultiTenantSaas\Modules\Order\Services\FulfillmentRegistry;
 use MultiTenantSaas\Modules\AiCredit\Services\SupplyPackHandler;
+use MultiTenantSaas\Modules\AiCredit\Services\WelcomeGrant;
 use MultiTenantSaas\Modules\Commerce\Services\CommerceHandlerRegistry;
 use MultiTenantSaas\Modules\Contracts\ModuleServiceProvider;
+use MultiTenantSaas\Modules\Order\Services\FulfillmentRegistry;
 
 /**
  * AI 额度经营
@@ -34,22 +35,38 @@ class AiCreditServiceProvider extends ModuleServiceProvider
 {
     protected string $moduleName = 'ai-credit';
 
+    protected function registerModuleCommands(): void
+    {
+        if ($this->app->runningInConsole()) {
+            $this->commands([Console\Reconcile::class]);
+            $this->callAfterResolving(Schedule::class, function ($schedule) {
+                foreach (array_unique((array) config('ai-credit.reconcile_tenants', [])) as $id) {
+                    $tenant = filter_var($id, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                    if ($tenant) {
+                        $schedule->command('ai-credit:reconcile', [$tenant, '--apply'])->hourly()->withoutOverlapping();
+                    }
+                }
+            });
+        }
+    }
+
     protected function bootModule(): void
     {
-        $registry=$this->app->make(AuthorizationCapabilityRegistryContract::class);
-        $requirements=$this->app->make(CapabilityRequirementResolverContract::class);
-        foreach(['balance','redeem','ask','buy'] as $action){
-            $key='common.ai_credit.'.$action;
-            $registry->register(new CapabilityDefinition(key:$key,subjectTypes:[ExecutionIdentity::TYPE_USER],
-                targetScope:CapabilityDefinition::TARGET_TENANT,admissionPolicy:[ExecutionIdentity::TYPE_USER=>['member']]));
-            $requirements->register($key,ExecutionIdentity::TYPE_USER,['min_level'=>ExecutionIdentity::LEVEL_AUTHENTICATED]);
+        $this->app->bind('billing.refund.ai_credit', Services\RetailRefund::class);
+        $registry = $this->app->make(AuthorizationCapabilityRegistryContract::class);
+        $requirements = $this->app->make(CapabilityRequirementResolverContract::class);
+        foreach (['balance', 'redeem', 'ask', 'buy'] as $action) {
+            $key = 'common.ai_credit.' . $action;
+            $registry->register(new CapabilityDefinition(key: $key, subjectTypes: [ExecutionIdentity::TYPE_USER],
+                targetScope: CapabilityDefinition::TARGET_TENANT, admissionPolicy: [ExecutionIdentity::TYPE_USER => ['member']]));
+            $requirements->register($key, ExecutionIdentity::TYPE_USER, ['min_level' => ExecutionIdentity::LEVEL_AUTHENTICATED]);
         }
-        Event::listen(UserRegistered::class,[WelcomeGrant::class,'registered']);
-        foreach(['view','campaign','issue','refund'] as $action){
-            $key='common.ai_credit.'.$action;
-            $registry->register(new CapabilityDefinition(key:$key,subjectTypes:[ExecutionIdentity::TYPE_OPERATOR],
-                targetScope:CapabilityDefinition::TARGET_TENANT,admissionPolicy:[ExecutionIdentity::TYPE_OPERATOR=>['member']]));
-            $requirements->register($key,ExecutionIdentity::TYPE_OPERATOR,['permission'=>'ai_credit.'.$action]);
+        Event::listen(UserRegistered::class, [WelcomeGrant::class, 'registered']);
+        foreach (['view', 'campaign', 'issue', 'refund'] as $action) {
+            $key = 'common.ai_credit.' . $action;
+            $registry->register(new CapabilityDefinition(key: $key, subjectTypes: [ExecutionIdentity::TYPE_OPERATOR],
+                targetScope: CapabilityDefinition::TARGET_TENANT, admissionPolicy: [ExecutionIdentity::TYPE_OPERATOR => ['member']]));
+            $requirements->register($key, ExecutionIdentity::TYPE_OPERATOR, ['permission' => 'ai_credit.' . $action]);
         }
         $this->app->make(FulfillmentRegistry::class)->register($this->app->make(RetailHandler::class));
         $this->app->make(CommerceHandlerRegistry::class)->register('ai_supply_pack', SupplyPackHandler::class);

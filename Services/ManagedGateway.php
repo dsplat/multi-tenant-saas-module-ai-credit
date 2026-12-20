@@ -13,60 +13,74 @@ use MultiTenantSaas\Modules\ApiToken\Drivers\LlmProxyDriver;
 
 final class ManagedGateway
 {
-    public function __construct(private LlmProxyDriver $driver,private CreditLedger $ledger){}
+    public function __construct(private LlmProxyDriver $driver, private CreditLedger $ledger) {}
 
-    public function configured():bool
+    public function configured(): bool
     {
-        $url=(string)config('ai-credit.gateway_url');
-        return preg_match('~^https://[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9_./-]*)?$~iD',$url)===1
-            && trim((string)config('ai-credit.admin_token'))!=='';
+        $url = (string) config('ai-credit.gateway_url');
+
+        return preg_match('~^https://[a-z0-9.-]+(:[0-9]+)?(/[a-z0-9_./-]*)?$~iD', $url) === 1
+            && trim((string) config('ai-credit.admin_token')) !== '';
     }
 
-    private function context():GatewayContext
+    private function context(): GatewayContext
     {
-        if(!$this->configured())throw new DomainException('未配置托管网关');
-        return new GatewayContext($this->ledger->tenant(),null,'llmproxy',rtrim(config('ai-credit.gateway_url'),'/'),
-            ['admin_token'=>config('ai-credit.admin_token')],['follow_redirects'=>false]);
+        if (! $this->configured()) {
+            throw new DomainException('未配置托管网关');
+        }
+
+        return new GatewayContext($this->ledger->tenant(), null, 'llmproxy', rtrim(config('ai-credit.gateway_url'), '/'),
+            ['admin_token' => config('ai-credit.admin_token')], ['follow_redirects' => false]);
     }
 
-    private function credential(GatewayContext $context,int $user,#[\SensitiveParameter] ?string $invalid=null):AiCreditCredential
+    private function credential(GatewayContext $context, int $user, #[\SensitiveParameter] ?string $invalid = null): AiCreditCredential
     {
-        $scope=['tenant_id'=>$context->tenantId,'user_id'=>$user,'gateway'=>hash('sha256',$context->baseUrl)];
-        return Cache::lock('ai-credit-key:'.implode(':',$scope),60)->block(5,function()use($context,$scope,$invalid){
-            $local=AiCreditCredential::where($scope)->first();
-            if($local){
-                if($invalid!==null && hash_equals($local->secret,$invalid)){
-                    $next=$this->driver->rotateKey($context,$local->username,'default');
-                    $local->update(['secret'=>$next['secret']]);
+        $scope = ['tenant_id' => $context->tenantId, 'user_id' => $user, 'gateway' => hash('sha256', $context->baseUrl)];
+
+        return Cache::lock('ai-credit-key:' . implode(':', $scope), 60)->block(5, function () use ($context, $scope, $invalid) {
+            $local = AiCreditCredential::where($scope)->first();
+            if ($local) {
+                if ($invalid !== null && hash_equals($local->secret, $invalid)) {
+                    $next = $this->driver->rotateKey($context, $local->username, 'default');
+                    $local->update(['secret' => $next['secret']]);
                 }
+
                 return $local;
             }
-            if($invalid!==null)throw new DomainException('托管凭据已变更');
-            $name='ac_'.bin2hex(random_bytes(20));
-            $result=$this->driver->createUser($context,$name);
-            if(empty($result['secret']))throw new DomainException('未取得独立凭据');
-            return AiCreditCredential::create($scope+['username'=>$name,'secret'=>$result['secret']]);
+            if ($invalid !== null) {
+                throw new DomainException('托管凭据已变更');
+            }
+            $name = 'ac_' . bin2hex(random_bytes(20));
+            $result = $this->driver->createUser($context, $name);
+            if (empty($result['secret'])) {
+                throw new DomainException('未取得独立凭据');
+            }
+
+            return AiCreditCredential::create($scope + ['username' => $name, 'secret' => $result['secret']]);
         });
     }
 
-    public function complete(int $user,string $id,string $model,string $question,int $maxOutput,callable $dispatched):array
+    public function complete(int $user, string $id, string $model, string $question, int $maxOutput, callable $dispatched): array
     {
-        $context=$this->context();
-        $key=$this->credential($context,$user);
-        $request=Http::withoutRedirecting()->acceptJson()->timeout(60)->withToken($key->secret)->withHeaders(['X-Request-ID'=>$id]);
+        $context = $this->context();
+        $key = $this->credential($context, $user);
+        $request = Http::withoutRedirecting()->acceptJson()->timeout(60)->withToken($key->secret)->withHeaders(['X-Request-ID' => $id]);
         $dispatched(true);
-        $response=$request->post($context->baseUrl.'/v1/chat/completions',[
-            'model'=>$model,'max_tokens'=>$maxOutput,'stream'=>false,'n'=>1,
-            'messages'=>[['role'=>'user','content'=>$question]],
+        $response = $request->post($context->baseUrl . '/v1/chat/completions', [
+            'model' => $model, 'max_tokens' => $maxOutput, 'stream' => false, 'n' => 1,
+            'messages' => [['role' => 'user', 'content' => $question]],
         ]);
-        if($response->status()===401){
+        if ($response->status() === 401) {
             $dispatched(false);
-            if($response->json('error.code')==='invalid_api_key'){
-                $this->credential($context,$user,$key->secret);
+            if ($response->json('error.code') === 'invalid_api_key') {
+                $this->credential($context, $user, $key->secret);
             }
             throw new DomainException('网关认证失败');
         }
-        if(!$response->successful() || $response->json('model')!==$model)throw new DomainException('推理结果待核对');
-        return ['text'=>$response->json('choices.0.message.content'),'input'=>$response->json('usage.prompt_tokens'),'output'=>$response->json('usage.completion_tokens')];
+        if (! $response->successful() || $response->json('model') !== $model) {
+            throw new DomainException('推理结果待核对');
+        }
+
+        return ['text' => $response->json('choices.0.message.content'), 'input' => $response->json('usage.prompt_tokens'), 'output' => $response->json('usage.completion_tokens')];
     }
 }
