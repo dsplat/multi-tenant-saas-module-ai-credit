@@ -49,40 +49,40 @@ final class PersonalBilling
             }
 
             // 请求标识只能取得一次推理资格。重复请求由唯一键拒绝，不再次调用上游。
-            return AiCreditEntry::create(['tenant_id' => $this->ledger->tenant(), 'user_id' => $user, 'kind' => 'usage', 'reference' => $reference, 'amount_fen' => $amount, 'state' => 'held', 'details' => compact('model', 'inputBound', 'outputBound') + ['input_rate' => $price->input, 'output_rate' => $price->output]]);
+            return AiCreditEntry::create(['tenant_id' => $this->ledger->tenant(), 'user_id' => $user, 'kind' => 'usage', 'reference' => $reference, 'amount_fen' => $amount, 'state' => 'held', 'details' => compact('model', 'inputBound', 'outputBound') + ['input_rate' => $price->input, 'output_rate' => $price->output, 'cached_input_rate' => $price->cachedInput]]);
         });
     }
 
-    public function resolve(int $user, int $id, string $outcome, ?int $input = null, ?int $output = null): AiCreditEntry
+    public function resolve(int $user, int $id, string $outcome, ?int $input = null, ?int $output = null, int $cachedTokens = 0): AiCreditEntry
     {
         if (! in_array($outcome, ['posted', 'released', 'unknown'], true)) {
             throw new DomainException('未知结算结果');
         }
 
-        return DB::transaction(function () use ($user, $id, $outcome, $input, $output) {
+        return DB::transaction(function () use ($user, $id, $outcome, $input, $output, $cachedTokens) {
             $account = $this->ledger->lock($user);
             $request = $this->entries($user)->whereKey($id)->where('kind', 'usage')->lockForUpdate()->firstOrFail();
             $info = $request->details;
             if (! in_array($request->state, ['held', 'unknown'], true)) {
-                if ($request->state !== $outcome || ($outcome === 'posted' && ($info['input'] !== $input || $info['output'] !== $output))) {
+                if ($request->state !== $outcome || ($outcome === 'posted' && ($info['input'] !== $input || $info['output'] !== $output || ($info['cached_tokens'] ?? 0) !== $cachedTokens))) {
                     throw new DomainException('结算冲突');
                 }
 
                 return $request;
             }
             if ($outcome === 'posted') {
-                if ($input === null || $output === null || $input < 0 || $output < 0 || $input > $info['inputBound'] || $output > $info['outputBound']) {
+                if ($cachedTokens < 0 || $cachedTokens > $input || $input === null || $output === null || $input < 0 || $output < 0 || $input > $info['inputBound'] || $output > $info['outputBound']) {
                     $request->update(['state' => 'unknown']);
 
                     return $request;
                 }
                 $meter = $this->entries($user)->where('kind', 'meter')->lockForUpdate()->first();
-                $price = new UsagePrice($info['input_rate'], $info['output_rate']);
-                $charge = $price->charge($input, $output, $meter?->details['carry'] ?? 0);
+                $price = new UsagePrice($info['input_rate'], $info['output_rate'], $info['cached_input_rate'] ?? null);
+                $charge = $price->charge($input, $output, $meter?->details['carry'] ?? 0, $cachedTokens);
                 $meter ??= new AiCreditEntry(['tenant_id' => $this->ledger->tenant(), 'user_id' => $user, 'kind' => 'meter', 'reference' => 'user:' . $user, 'state' => 'active', 'amount_fen' => 0]);
                 $meter->details = ['carry' => $charge['remainder']];
                 $meter->save();
-                $request->details = $info + compact('input', 'output') + ['charged_fen' => $charge['fen']];
+                $request->details = $info + compact('input', 'output') + ['cached_tokens' => $cachedTokens, 'charged_fen' => $charge['fen']];
                 if ($charge['fen'] > 0) {
                     $this->consume($account, $request, $charge['fen']);
                 }

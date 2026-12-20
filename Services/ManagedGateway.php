@@ -92,6 +92,6 @@ final class ManagedGateway
             throw new DomainException('推理结果待核对');
         }
 
-        return ['text' => $response->json('choices.0.message.content'), 'input' => $response->json('usage.prompt_tokens'), 'output' => $response->json('usage.completion_tokens')];
+        return ['text' => $response->json('choices.0.message.content'), 'input' => $response->json('usage.prompt_tokens'), 'output' => $response->json('usage.completion_tokens'), 'cached' => $response->json('usage.prompt_tokens_details.cached_tokens')];
     }
 }

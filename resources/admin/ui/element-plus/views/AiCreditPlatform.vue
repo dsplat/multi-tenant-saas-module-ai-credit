@@ -4,7 +4,7 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { formatFen } from '@multi-tenant-saas/ui-core/money'
 
-interface Rates { input: number; output: number }
+interface Rates { input: number; output: number; cached_input?: number }
 interface Overview {
   model: string; minimum: Rates | null; pricing: Rates & { model: string; enabled: boolean }
   active: boolean; face_fen: number; wholesale_fen: number; cost_fen: number; target_margin_fen: number
@@ -44,6 +44,7 @@ onMounted(() => load())
         <el-form v-else label-position="top" :disabled="busy">
           <el-form-item label="允许托管推理及新购额度"><el-switch v-model="report.pricing.enabled" /></el-form-item>
           <p>每百万 Token 报价（分）。按供应成本占比 85% 计算，输入最低 {{ report.minimum.input }} 分，输出最低 {{ report.minimum.output }} 分。</p>
+          <p v-if="report.minimum.cached_input != null">缓存命中输入按 {{ report.minimum.cached_input }} 分 / 百万 Token 自动计价。</p>
           <el-form-item label="输入"><el-input-number v-model="report.pricing.input" :precision="0" :min="report.minimum.input" :max="100000000" /></el-form-item>
           <el-form-item label="输出"><el-input-number v-model="report.pricing.output" :precision="0" :min="report.minimum.output" :max="100000000" /></el-form-item>
           <el-button type="primary" @click="load(true)">保存平台报价</el-button>
