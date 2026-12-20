@@ -56,18 +56,22 @@ class AiCreditServiceProvider extends ModuleServiceProvider
         $registry = $this->app->make(AuthorizationCapabilityRegistryContract::class);
         $requirements = $this->app->make(CapabilityRequirementResolverContract::class);
         foreach (['balance', 'redeem', 'ask', 'buy'] as $action) {
-            $key = 'common.ai_credit.' . $action;
+            $key = 'common.ai_credit.'.$action;
             $registry->register(new CapabilityDefinition(key: $key, subjectTypes: [ExecutionIdentity::TYPE_USER],
                 targetScope: CapabilityDefinition::TARGET_TENANT, admissionPolicy: [ExecutionIdentity::TYPE_USER => ['member']]));
             $requirements->register($key, ExecutionIdentity::TYPE_USER, ['min_level' => ExecutionIdentity::LEVEL_AUTHENTICATED]);
         }
         Event::listen(UserRegistered::class, [WelcomeGrant::class, 'registered']);
         foreach (['view', 'campaign', 'issue', 'refund'] as $action) {
-            $key = 'common.ai_credit.' . $action;
+            $key = 'common.ai_credit.'.$action;
             $registry->register(new CapabilityDefinition(key: $key, subjectTypes: [ExecutionIdentity::TYPE_OPERATOR],
                 targetScope: CapabilityDefinition::TARGET_TENANT, admissionPolicy: [ExecutionIdentity::TYPE_OPERATOR => ['member']]));
-            $requirements->register($key, ExecutionIdentity::TYPE_OPERATOR, ['permission' => 'ai_credit.' . $action]);
         }
+        // 显式注册，供菜单权限守卫静态解析。
+        $requirements->register('common.ai_credit.view', ExecutionIdentity::TYPE_OPERATOR, ['permission' => 'ai_credit.view']);
+        $requirements->register('common.ai_credit.campaign', ExecutionIdentity::TYPE_OPERATOR, ['permission' => 'ai_credit.campaign']);
+        $requirements->register('common.ai_credit.issue', ExecutionIdentity::TYPE_OPERATOR, ['permission' => 'ai_credit.issue']);
+        $requirements->register('common.ai_credit.refund', ExecutionIdentity::TYPE_OPERATOR, ['permission' => 'ai_credit.refund']);
         $this->app->make(FulfillmentRegistry::class)->register($this->app->make(RetailHandler::class));
         $this->app->make(CommerceHandlerRegistry::class)->register('ai_supply_pack', SupplyPackHandler::class);
     }
